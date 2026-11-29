@@ -1,7 +1,7 @@
 # ──────────────────────────────────────────────────────────────
-# Ultimate DevSecOps CI/CD Pipeline — motor-x
-# Based on: jeevi-vault CI/CD standard
-# Deployment: vagrant-ansible-terraform-docker concept
+# DevSecOps CI/CD Pipeline — motor-x
+# Deployment: Vagrant VM (192.168.56.10) via GitHub Self-Hosted Runner
+# Docker image served by Nginx inside the container on port 3000
 # ──────────────────────────────────────────────────────────────
 
 name: DevSecOps CI/CD Pipeline
@@ -53,7 +53,7 @@ jobs:
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 16
           cache: 'npm'
 
       - name: 📦 Install Dependencies
@@ -105,7 +105,7 @@ jobs:
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 16
           cache: 'npm'
 
       - name: 📦 Install Dependencies
@@ -127,7 +127,7 @@ jobs:
       - name: 📦 Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 16
           cache: 'npm'
 
       - name: 📦 Install Dependencies
@@ -148,10 +148,10 @@ jobs:
           retention-days: 7
 
   # ════════════════════════════════════════════════════════════
-  # PHASE 4: Build & Publish — "Containerization"
+  # PHASE 4: Build & Push Docker Image — "Containerization"
   # ════════════════════════════════════════════════════════════
   build:
-    name: 🏗️ Build & Publish Docker Image
+    name: 🏗️ Build & Push Docker Image
     needs: [security, lint, test]
     runs-on: ubuntu-latest
     outputs:
@@ -188,7 +188,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: 📝 Add Build Summary
+      - name: 📝 Build Summary
         run: |
           echo "### 🏗️ Docker Build Summary" >> $GITHUB_STEP_SUMMARY
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
@@ -198,12 +198,13 @@ jobs:
           echo "| Commit | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY
 
   # ════════════════════════════════════════════════════════════
-  # PHASE 5: Deploy via Terraform — "Infrastructure as Code"
+  # PHASE 5: Deploy via Terraform — runs on SELF-HOSTED VM
+  # Docker daemon is local → Terraform pulls & runs the container
   # ════════════════════════════════════════════════════════════
   deploy:
-    name: 🚀 Deploy via Terraform
+    name: 🚀 Deploy to Vagrant VM (Terraform + Docker)
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: self-hosted          # ← runs on your Vagrant VM runner
     steps:
       - name: 📥 Checkout Code
         uses: actions/checkout@v4
@@ -227,26 +228,41 @@ jobs:
         working-directory: terraform
         run: terraform validate
 
+      - name: 🛑 Remove old container (if any)
+        run: |
+          docker rm -f motor-x 2>/dev/null || true
+
       - name: 📋 Terraform Plan
         working-directory: terraform
-        run: terraform plan -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" -var="external_port=3000"
+        run: |
+          terraform plan \
+            -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" \
+            -var="vm_ip=192.168.56.10" \
+            -var="external_port=3000" \
+            -var="container_name=motor-x"
 
       - name: 🚀 Terraform Apply
         working-directory: terraform
-        run: terraform apply -auto-approve -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" -var="external_port=3000"
-
-      - name: ⏳ Wait for Container to be Healthy
         run: |
-          echo "Waiting for container to start..."
+          terraform apply -auto-approve \
+            -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" \
+            -var="vm_ip=192.168.56.10" \
+            -var="external_port=3000" \
+            -var="container_name=motor-x"
+
+      - name: ⏳ Health Check — Wait for Container
+        run: |
+          echo "Waiting for motor-x to be healthy..."
           for i in $(seq 1 30); do
-            if curl -s -o /dev/null -w "%{http_code}" http://localhost:3000 | grep -q "200"; then
-              echo "✅ Container is healthy!"
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000)
+            if [ "$STATUS" = "200" ]; then
+              echo "✅ Container is healthy (HTTP $STATUS)"
               exit 0
             fi
-            echo "Attempt $i/30 — waiting 2s..."
+            echo "  Attempt $i/30 — HTTP $STATUS — retrying in 2s..."
             sleep 2
           done
-          echo "❌ Container failed to start within 60 seconds"
+          echo "❌ Container failed to respond after 60 seconds"
           docker ps -a
           exit 1
 
@@ -256,58 +272,25 @@ jobs:
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| Image | \`${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Container Port | \`3000\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| VM IP | \`192.168.56.10\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Access URL | [http://192.168.56.10:3000](http://192.168.56.10:3000) |" >> $GITHUB_STEP_SUMMARY
           echo "| Status | ✅ Running |" >> $GITHUB_STEP_SUMMARY
 
   # ════════════════════════════════════════════════════════════
-  # PHASE 6: DAST — "Dynamic Application Security Testing"
+  # PHASE 6: DAST — OWASP ZAP scans the live VM container
   # ════════════════════════════════════════════════════════════
   dast:
     name: 🧪 DAST — OWASP ZAP
     needs: [deploy]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest        # ZAP runs on GitHub-hosted, scans the VM IP
     steps:
       - name: 📥 Checkout Code
         uses: actions/checkout@v4
 
-      - name: 🔐 Login to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: 🔧 Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.6.6
-
-      - name: 📦 Terraform Init
-        working-directory: terraform
-        run: terraform init
-
-      - name: 🚀 Deploy Container for DAST Scan
-        working-directory: terraform
-        run: terraform apply -auto-approve -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" -var="external_port=3000"
-
-      - name: ⏳ Wait for Container to be Healthy
-        run: |
-          echo "Waiting for container to start..."
-          for i in $(seq 1 30); do
-            if curl -s -o /dev/null -w "%{http_code}" http://localhost:3000 | grep -q "200"; then
-              echo "✅ Container is healthy — ready for DAST scan"
-              exit 0
-            fi
-            echo "Attempt $i/30 — waiting 2s..."
-            sleep 2
-          done
-          echo "❌ Container failed to start"
-          docker ps -a
-          exit 1
-
       - name: 🧪 OWASP ZAP Baseline Scan
         uses: zaproxy/action-baseline@v0.12.0
         with:
-          target: 'http://localhost:3000'
+          target: 'http://192.168.56.10:3000'
           rules_file_name: ''
           allow_issue_writing: false
         continue-on-error: true
@@ -320,11 +303,6 @@ jobs:
           path: report_html.html
           retention-days: 14
 
-      - name: 🧹 Terraform Destroy
-        if: always()
-        working-directory: terraform
-        run: terraform destroy -auto-approve -var="image=${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest" -var="external_port=3000"
-
       - name: 📝 DAST Summary
         if: always()
         run: |
@@ -332,7 +310,7 @@ jobs:
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| Tool | OWASP ZAP Baseline |" >> $GITHUB_STEP_SUMMARY
-          echo "| Target | \`http://localhost:3000\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Target | \`http://192.168.56.10:3000\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Report | Uploaded as artifact |" >> $GITHUB_STEP_SUMMARY
 
   # ════════════════════════════════════════════════════════════
