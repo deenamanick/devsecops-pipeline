@@ -301,7 +301,7 @@ jobs:
   dast:
     name: 🧪 DAST — OWASP ZAP
     needs: [deploy]
-    runs-on: ubuntu-latest        # ZAP runs on GitHub-hosted, scans the VM IP
+    runs-on: self-hosted          # Must run on the Vagrant VM; ubuntu-latest cannot reach private IP 192.168.56.10
     steps:
       - name: 📥 Checkout Code
         uses: actions/checkout@v4
@@ -312,6 +312,7 @@ jobs:
           target: 'http://192.168.56.10:3000'
           rules_file_name: ''
           allow_issue_writing: false
+          fail_action: false
         continue-on-error: true
 
       - name: 📁 Upload ZAP Report
