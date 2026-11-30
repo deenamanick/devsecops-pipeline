@@ -64,7 +64,12 @@ Vagrant.configure("2") do |config|
     apt-get update -y
     apt-get install -y terraform
 
-    # 4. GitHub Actions runner directory
+    # 4. Node.js 16 (required by GitHub Actions runner to execute JS actions)
+    echo ">>> Installing Node.js 16..."
+    curl -fsSL https://deb.nodesource.com/setup_16.x | bash -
+    apt-get install -y nodejs
+
+    # 5. GitHub Actions runner directory
     echo ">>> Preparing GitHub Actions runner directory..."
     mkdir -p /home/vagrant/actions-runner
     chown -R vagrant:vagrant /home/vagrant/actions-runner
@@ -72,6 +77,7 @@ Vagrant.configure("2") do |config|
     echo "======================================================"
     echo " Provisioning complete!"
     echo " Docker  : $(docker --version)"
+    echo " Node.js : $(node --version)"
     echo " Terraform: $(terraform --version | head -n1)"
     echo " VM IP   : 192.168.56.10"
     echo "======================================================"
