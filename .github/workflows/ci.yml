@@ -92,6 +92,15 @@ jobs:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
         continue-on-error: true
 
+      - name: 🔍 Trivy IaC Scan — Dockerfile & Terraform
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '0'
+          format: 'table'
+
   # ════════════════════════════════════════════════════════════
   # PHASE 2: Code Quality — "Quality Gates"
   # ════════════════════════════════════════════════════════════
@@ -188,6 +197,15 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: 🐳 Trivy Container Image Scan (Open-Source Snyk Alternative)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: '${{ secrets.DOCKERHUB_USERNAME }}/motor-x:${{ github.sha }}'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+
       - name: 📝 Build Summary
         run: |
           echo "### 🏗️ Docker Build Summary" >> $GITHUB_STEP_SUMMARY
@@ -274,6 +292,7 @@ jobs:
           echo "| Image | \`${{ secrets.DOCKERHUB_USERNAME }}/motor-x:latest\` |" >> $GITHUB_STEP_SUMMARY
           echo "| VM IP | \`192.168.56.10\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Access URL | [http://192.168.56.10:3000](http://192.168.56.10:3000) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Monitoring (Uptime Kuma) | [http://192.168.56.10:3001](http://192.168.56.10:3001) |" >> $GITHUB_STEP_SUMMARY
           echo "| Status | ✅ Running |" >> $GITHUB_STEP_SUMMARY
 
   # ════════════════════════════════════════════════════════════
@@ -332,3 +351,20 @@ jobs:
           repository: ${{ github.repository }}
           retain_days: 30
           keep_minimum_runs: 10
+
+      - name: 📣 Send Pipeline Notification (ntfy / Webhook)
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          MSG="motor-x CI/CD (${{ github.ref_name }} @ ${{ github.sha }}) — Deploy: ${{ needs.deploy.result }}, DAST: ${{ needs.dast.result }}"
+          if [ -n "$NTFY_TOPIC" ]; then
+            curl -fsS -H "Title: DevSecOps Pipeline" -d "$MSG" "https://ntfy.sh/$NTFY_TOPIC" || true
+          else
+            echo "NTFY_TOPIC not set — skipping ntfy push notification."
+          fi
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then
+            curl -fsS -X POST -H 'Content-type: application/json' \
+              --data "{\"text\":\"$MSG\"}" "$SLACK_WEBHOOK_URL" || true
+          fi

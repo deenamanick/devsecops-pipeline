@@ -36,3 +36,36 @@ resource "docker_container" "motor_x" {
     external = var.external_port
   }
 }
+
+# ──────────────────────────────────────────────────────────
+# Open-Source Monitoring: Uptime Kuma
+# Monitors motor-x availability and sends alerts (Slack/Discord/ntfy/Email)
+# ──────────────────────────────────────────────────────────
+resource "docker_volume" "uptime_kuma_data" {
+  count = var.enable_monitoring ? 1 : 0
+  name  = "uptime-kuma-data"
+}
+
+resource "docker_image" "uptime_kuma" {
+  count        = var.enable_monitoring ? 1 : 0
+  name         = var.monitoring_image
+  keep_locally = false
+}
+
+resource "docker_container" "uptime_kuma" {
+  count    = var.enable_monitoring ? 1 : 0
+  name     = "uptime-kuma"
+  image    = docker_image.uptime_kuma[0].image_id
+  must_run = true
+  restart  = "always"
+
+  volumes {
+    volume_name    = docker_volume.uptime_kuma_data[0].name
+    container_path = "/app/data"
+  }
+
+  ports {
+    internal = 3001
+    external = var.monitoring_port
+  }
+}

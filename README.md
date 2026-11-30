@@ -30,13 +30,13 @@ flowchart TD
 
 | Phase | Category | Tool | Description |
 | :--- | :--- | :--- | :--- |
-| **Phase 1** | Security Scanning | **Gitleaks**<br>**OSV-Scanner**<br>**Semgrep SAST** | • Secret detection (hardcoded keys)<br>• Open-source vulnerability scanning<br>• Static Application Security Testing for React/TS |
+| **Phase 1** | Security Scanning | **Gitleaks**<br>**OSV-Scanner**<br>**Semgrep SAST**<br>**Trivy IaC** | • Secret detection (hardcoded keys)<br>• Open-source vulnerability scanning<br>• Static Application Security Testing for React/TS<br>• IaC misconfiguration scan (`Dockerfile`, `terraform/`) |
 | **Phase 2** | Code Quality | **TypeScript (`tsc`)** | Strict type-checking (`tsc --noEmit`) |
 | **Phase 3** | Software Testing | **Vitest** | 25 unit tests covering car data integrity, filter logic, and UI rendering |
-| **Phase 4** | Build & Push | **Docker & Docker Hub** | Multi-stage Node 22 Alpine build $\rightarrow$ Nginx Alpine production image pushed to Docker Hub |
-| **Phase 5** | IaC Deployment | **Terraform** | Deploys container using `kreuzwerker/docker` provider on port `3000` |
-| **Phase 6** | DAST Scan | **OWASP ZAP** | Dynamic Application Security Testing baseline scan against `http://127.0.0.1:3000` |
-| **Phase 7** | Cleanup | **Terraform Destroy** | Tears down test container after DAST scanning |
+| **Phase 4** | Build & Push | **Docker & Docker Hub**<br>**Trivy Image Scan** | Multi-stage Node build $\rightarrow$ Nginx Alpine image pushed to Docker Hub, then scanned for container CVEs |
+| **Phase 5** | IaC Deployment | **Terraform** | Deploys `motor-x` (`:3000`) and **Uptime Kuma** monitoring (`:3001`) using `kreuzwerker/docker` |
+| **Phase 6** | DAST Scan | **OWASP ZAP** | Dynamic Application Security Testing baseline scan against `http://192.168.56.10:3000` |
+| **Phase 7** | Cleanup & Notify | **Run Hygiene + ntfy/Webhook** | Prunes old workflow runs and sends pipeline status notifications |
 
 ---
 
@@ -120,6 +120,8 @@ To enable Phase 4 (Build & Push), configure the following repository secrets in 
 | `DOCKERHUB_USERNAME` | Your Docker Hub account username (e.g. `deenamanick`) | Yes |
 | `DOCKERHUB_TOKEN` | Docker Hub Access Token (Read/Write) | Yes |
 | `SEMGREP_APP_TOKEN` | Semgrep Cloud Platform API Token | Optional |
+| `NTFY_TOPIC` | Free open-source [ntfy.sh](https://ntfy.sh) topic name for CI/CD push alerts | Optional |
+| `SLACK_WEBHOOK_URL` | Slack/Discord-compatible incoming webhook URL for CI/CD alerts | Optional |
 
 ---
 

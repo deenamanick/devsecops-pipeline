@@ -12,3 +12,8 @@ output "image_used" {
   value       = var.image
   description = "Docker image deployed"
 }
+
+output "monitoring_url" {
+  value       = var.enable_monitoring ? "http://${var.vm_ip}:${var.monitoring_port}" : "disabled"
+  description = "URL to access the Uptime Kuma monitoring dashboard"
+}

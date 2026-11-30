@@ -21,3 +21,21 @@ variable "external_port" {
   description = "Host port mapped to the container's port 80"
   default     = 3000
 }
+
+variable "enable_monitoring" {
+  type        = bool
+  description = "Deploy Uptime Kuma open-source monitoring container alongside motor-x"
+  default     = true
+}
+
+variable "monitoring_image" {
+  type        = string
+  description = "Docker image for Uptime Kuma monitoring"
+  default     = "louislam/uptime-kuma:1"
+}
+
+variable "monitoring_port" {
+  type        = number
+  description = "Host port mapped to Uptime Kuma's port 3001"
+  default     = 3001
+}
